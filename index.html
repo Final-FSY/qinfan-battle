@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>秦范之战</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#07090d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="秦范之战">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="gate" class="gate">
+  <div class="gate-box">
+    <h1>秦范之战</h1>
+    <p id="gateText">正在连接…</p>
+    <div id="gateActions" class="gate-actions"></div>
+  </div>
+</div>
+<div id="roleGate" class="gate hidden">
+  <div class="gate-box">
+    <h1>秦范之战</h1>
+    <p>选择你的身份</p>
+    <div class="gate-actions">
+      <button id="roleQin" type="button">我是秦</button>
+      <button id="roleFan" type="button">我是范</button>
+    </div>
+  </div>
+</div>
+<div id="app" class="hidden">
+  <header>
+    <h1>秦范之战</h1>
+    <div class="header-right"><span id="conn" class="pill">连接中…</span><button id="btnRoleSwitch" type="button" class="role-switch hidden">切换身份</button></div>
+  </header>
+  <main>
+    <section class="board-wrap">
+      <canvas id="board"></canvas>
+    </section>
+    <aside class="side">
+      <section class="panel score-panel">
+        <div class="score-row">
+          <span class="name qin" id="nameLeft">秦</span>
+          <span id="scoreText" class="score-text">0 : 0</span>
+          <span class="name fan" id="nameRight">范</span>
+        </div>
+        <div id="historyText" class="muted small">总对局 0</div>
+        <div class="prob">
+          <div class="prob-labels">
+            <span id="probQin" class="qin-label">秦 50%</span>
+            <span class="muted small">实时胜率（估算）</span>
+            <span id="probFan" class="fan-label">范 50%</span>
+          </div>
+          <div class="prob-bar"><div id="probQinBar" class="prob-qin"></div><div id="probFanBar" class="prob-fan"></div></div>
+        </div>
+        <div id="diffRow" class="diff-row hidden">
+          <label for="diffSelect">AI 难度</label>
+          <select id="diffSelect">
+            <option value="1">入门</option>
+            <option value="2">简单</option>
+            <option value="3">普通</option>
+            <option value="4">困难</option>
+            <option value="5">大师</option>
+          </select>
+        </div>
+        <div id="statusText" class="status">…</div>
+        <div class="actions">
+          <button id="btnPractice" type="button">AI对练</button>
+          <button id="btnInvite" type="button">邀请对战</button>
+          <button id="btnAi" type="button">AI 代打：关</button>
+          <button id="btnDraw" type="button">求和</button>
+          <button id="btnResign" type="button">认输</button>
+          <button id="btnRestart" type="button" class="hidden">再来一局</button>
+        </div>
+        <div id="offerBox" class="offer hidden"></div>
+      </section>
+      <section class="panel chat-panel" id="chatPanel">
+        <div id="chatList" class="chat-list"></div>
+        <form id="chatForm" class="chat-form" autocomplete="off">
+          <input id="chatInput" type="text" maxlength="500" placeholder="说点什么…">
+          <button type="submit">发送</button>
+          <button id="btnMic" type="button" class="mic" title="语音消息">🎤</button>
+        </form>
+        <div id="recHint" class="muted small rec-hint"></div>
+      </section>
+    </aside>
+  </main>
+</div>
+<div id="inviteModal" class="modal hidden">
+  <div class="modal-box">
+    <h2>对战邀请</h2>
+    <p id="inviteFrom">…</p>
+    <p id="inviteCount" class="muted small"></p>
+    <div class="modal-actions">
+      <button id="btnInviteAccept" type="button">接受</button>
+      <button id="btnInviteDecline" type="button">忽略</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script src="qf-eval.js"></script>
+<script src="qf-ai.js"></script>
+<script src="mqtt.min.js"></script>
+<script src="rapfi.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>
