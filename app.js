@@ -153,6 +153,8 @@
   // ---------------- local Rapfi WASM engine (phone) ----------------
   var wasmQueue = [];
   var wasm = { inst: null, loading: null, pending: null, buf: '', failed: false };
+  var liteInst = null;
+  var fullState = { inst: null, loading: null, failed: false, progress: -1 };
 
   function loadWasmEngine() {
     if (wasm.inst) return Promise.resolve(wasm.inst);
@@ -171,8 +173,10 @@
           onReceiveStderr: function (s) { if (FAST) console.log('[wasm-err] ' + s); },
           onExit: function (c) {
             if (FAST) console.log('[wasm-exit] ' + c);
-            wasm.inst = null;
-            wasm.loading = null;
+            if (wasm.inst === liteInst) {
+              wasm.inst = null;
+              wasm.loading = null;
+            }
             if (wasm.pending) {
               var p = wasm.pending;
               wasm.pending = null;
@@ -182,7 +186,8 @@
           },
           setStatus: function () {}
         }).then(function (mod) {
-          wasm.inst = mod;
+          liteInst = mod;
+          if (wasm.inst === null) wasm.inst = mod;
           if (window.console) console.log('[wasm] engine ready');
           resolve(mod);
         }).catch(function (e) {
@@ -203,6 +208,7 @@
 
   function wasmNext() {
     if (wasm.pending || !wasmQueue.length) return;
+    maybeActivateFull();
     var req = wasmQueue.shift();
     if (req.done) { setTimeout(wasmNext, 10); return; }
     if (wasm.failed) { req.finish(null); setTimeout(wasmNext, 10); return; }
@@ -296,6 +302,115 @@
       wasmQueue.push(req);
       wasmNext();
     });
+  }
+
+
+  function updateFullButton() {
+    var btn = byId('btnFullEngine');
+    if (!btn) return;
+    if (fullState.inst) {
+      btn.textContent = '满血引擎：开';
+      btn.classList.add('btn-on');
+      btn.disabled = false;
+    } else if (fullState.loading) {
+      btn.textContent = fullState.progress >= 0 ? ('满血引擎：下载中 ' + fullState.progress + '%') : '满血引擎：下载中…';
+      btn.disabled = true;
+      btn.classList.remove('btn-on');
+    } else if (fullState.failed) {
+      btn.textContent = '满血引擎：下载失败，点击重试';
+      btn.disabled = false;
+      btn.classList.remove('btn-on');
+    } else {
+      btn.textContent = '满血引擎：未下载（点击下载）';
+      btn.disabled = false;
+      btn.classList.remove('btn-on');
+    }
+  }
+
+  function maybeActivateFull() {
+    if (fullState.inst && !wasm.pending && wasm.inst !== fullState.inst) {
+      wasm.inst = fullState.inst;
+      wasm.loading = null;
+      wasm.failed = false;
+      wasm.buf = '';
+      if (window.console) console.log('[wasm] active engine = full');
+    }
+  }
+
+  function loadFullEngine() {
+    if (fullState.inst) { maybeActivateFull(); updateFullButton(); return Promise.resolve(fullState.inst); }
+    if (fullState.loading) return fullState.loading;
+    fullState.failed = false;
+    fullState.progress = -1;
+    updateFullButton();
+    var p = fetch('rapfi-full.js', { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error('full js ' + r.status);
+      return r.text();
+    }).then(function (code) {
+      var factory = new Function(code + String.fromCharCode(10) + ';return Rapfi;')();
+      if (typeof factory !== 'function') throw new Error('full factory missing');
+      return factory({
+        locateFile: function (path) {
+          if (path.indexOf('.wasm') >= 0) return 'rapfi-full.wasm';
+          if (path.indexOf('.data') >= 0) return 'rapfi-full.data';
+          return path;
+        },
+        onReceiveStdout: function (s) { if (FAST) console.log('[wasm-full-out] ' + s); onWasmStdout(s); },
+        onReceiveStderr: function (s) { if (FAST) console.log('[wasm-full-err] ' + s); },
+        onExit: function (c) {
+          if (FAST) console.log('[wasm-full-exit] ' + c);
+          var wasActive = (wasm.inst === fullState.inst);
+          fullState.inst = null;
+          if (wasActive) {
+            if (liteInst) { wasm.inst = liteInst; wasm.loading = null; wasm.buf = ''; }
+            else { wasm.inst = null; wasm.loading = null; }
+          }
+          if (wasm.pending) {
+            var rq = wasm.pending;
+            wasm.pending = null;
+            rq.finish(null);
+            setTimeout(wasmNext, 10);
+          }
+          updateFullButton();
+        },
+        setStatus: function (s) {
+          var st = String(s || '');
+          var i1 = st.indexOf('(');
+          var i2 = st.indexOf('/');
+          var i3 = st.indexOf(')');
+          if (i1 >= 0 && i2 > i1 && i3 > i2) {
+            var loaded = Number(st.slice(i1 + 1, i2));
+            var total = Number(st.slice(i2 + 1, i3));
+            if (total > 0) {
+              var pct = Math.max(0, Math.min(100, Math.round(loaded / total * 100)));
+              if (pct !== fullState.progress) {
+                fullState.progress = pct;
+                updateFullButton();
+              }
+            }
+          }
+        }
+      });
+    }).then(function (mod) {
+      fullState.inst = mod;
+      fullState.loading = null;
+      fullState.progress = 100;
+      try { localStorage.setItem('qf_full_engine', '1'); } catch (e) {}
+      if (window.console) console.log('[wasm] full engine ready');
+      if (window.console) console.log('[wasm] 满血引擎就绪');
+      showToast('满血引擎已就绪，后续走棋使用 NNUE', 3200);
+      updateFullButton();
+      maybeActivateFull();
+      return mod;
+    }).catch(function (e) {
+      fullState.loading = null;
+      fullState.failed = true;
+      if (window.console) console.error('[wasm] 满血引擎加载失败: ' + (e && e.message ? e.message : e));
+      updateFullButton();
+      throw e;
+    });
+    fullState.loading = p;
+    return p;
   }
 
   function movesToBoard(moves) {
@@ -1787,6 +1902,14 @@
     var rq = byId('roleQin'), rf = byId('roleFan');
     if (rq) rq.onclick = function () { window.QFPickRole('qin'); };
     if (rf) rf.onclick = function () { window.QFPickRole('fan'); };
+    var btnFull = byId('btnFullEngine');
+    if (btnFull) {
+      btnFull.onclick = function () {
+        if (fullState.inst || fullState.loading) return;
+        loadFullEngine().catch(function () {});
+      };
+      updateFullButton();
+    }
     boot();
   }
 
@@ -1823,9 +1946,14 @@
     hideGateApp();
     startPeerMode();
     setTimeout(function () { try { loadWasmEngine().catch(function () {}); } catch (e) {} }, 2500);
+    setTimeout(function () {
+      try {
+        if (!fullState.inst && !fullState.loading) loadFullEngine().catch(function () {});
+      } catch (e) {}
+    }, 3200);
   }
 
-  window.QFDebugInfo = function () { return { wasmLoaded: !!wasm.inst, role: role, transport: transport, pendingWasm: !!wasm.pending, queue: wasmQueue.length }; };
+  window.QFDebugInfo = function () { return { wasmLoaded: !!wasm.inst, engine: wasm.inst && fullState.inst && wasm.inst === fullState.inst ? 'full' : (wasm.inst ? 'lite' : 'none'), fullReady: !!fullState.inst, fullProgress: fullState.progress, role: role, transport: transport, pendingWasm: !!wasm.pending, queue: wasmQueue.length }; };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

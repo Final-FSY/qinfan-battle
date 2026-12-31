@@ -1,11 +1,11 @@
 'use strict';
-var CACHE = 'qinfan-pwa-v2';
+var CACHE = 'qinfan-pwa-v3';
 var CORE = [
   './', './index.html', './style.css', './app.js', './qf-eval.js', './qf-ai.js',
   './mqtt.min.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
-var ENGINE = ['./rapfi.js', './rapfi.wasm', './rapfi.data'];
+var ENGINE = ['./rapfi.js', './rapfi.wasm', './rapfi.data', './rapfi-full.js', './rapfi-full.wasm', './rapfi-full.data'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
