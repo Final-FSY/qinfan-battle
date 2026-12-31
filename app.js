@@ -152,13 +152,14 @@
 
   // ---------------- local Rapfi WASM engine (phone) ----------------
   var wasmQueue = [];
-  var wasm = { inst: null, loading: null, pending: null, buf: '' };
+  var wasm = { inst: null, loading: null, pending: null, buf: '', failed: false };
 
   function loadWasmEngine() {
     if (wasm.inst) return Promise.resolve(wasm.inst);
+    if (wasm.failed) return Promise.reject(new Error('wasm disabled'));
     if (wasm.loading) return wasm.loading;
     wasm.loading = new Promise(function (resolve, reject) {
-      if (typeof window.Rapfi === 'undefined') { reject(new Error('no rapfi wasm')); return; }
+      if (typeof window.Rapfi === 'undefined') { wasm.failed = true; reject(new Error('no rapfi wasm')); return; }
       try {
         window.Rapfi({
           locateFile: function (path) {
@@ -168,15 +169,14 @@
           },
           onReceiveStdout: function (s) { if (FAST) console.log('[wasm-out] ' + s); onWasmStdout(s); },
           onReceiveStderr: function (s) { if (FAST) console.log('[wasm-err] ' + s); },
-          onExit: function (c) { if (FAST) console.log('[wasm-exit] ' + c);
+          onExit: function (c) {
+            if (FAST) console.log('[wasm-exit] ' + c);
             wasm.inst = null;
             wasm.loading = null;
             if (wasm.pending) {
               var p = wasm.pending;
               wasm.pending = null;
-              clearTimeout(p.timer);
-              clearTimeout(p.sendTimer);
-              p.resolve(null);
+              p.finish(null);
               setTimeout(wasmNext, 10);
             }
           },
@@ -187,11 +187,13 @@
           resolve(mod);
         }).catch(function (e) {
           wasm.loading = null;
+          wasm.failed = true;
           if (window.console) console.error('[wasm] load failed: ' + (e && e.message ? e.message : e));
           reject(e);
         });
       } catch (e) {
         wasm.loading = null;
+        wasm.failed = true;
         if (window.console) console.error('[wasm] init exception: ' + (e && e.message ? e.message : e));
         reject(e);
       }
@@ -202,7 +204,19 @@
   function wasmNext() {
     if (wasm.pending || !wasmQueue.length) return;
     var req = wasmQueue.shift();
+    if (req.done) { setTimeout(wasmNext, 10); return; }
+    if (wasm.failed) { req.finish(null); setTimeout(wasmNext, 10); return; }
+    if (!wasm.inst) {
+      var loadWait = FAST ? 15000 : (req.timeoutTurn <= 500 ? 3200 : 4500);
+      req.loadTimer = setTimeout(function () {
+        if (req.done) return;
+        req.finish(null);
+        setTimeout(wasmNext, 10);
+      }, loadWait);
+    }
     loadWasmEngine().then(function (mod) {
+      if (req.loadTimer) { clearTimeout(req.loadTimer); req.loadTimer = null; }
+      if (req.done) return;
       if (wasm.pending) { wasmQueue.unshift(req); return; }
       wasm.pending = req;
       wasm.buf = '';
@@ -220,26 +234,22 @@
       req.timer = setTimeout(function () {
         if (wasm.pending === req) {
           wasm.pending = null;
-          clearTimeout(req.sendTimer);
-          req.resolve(null);
+          req.finish(null);
           setTimeout(wasmNext, 10);
         }
       }, req.timeoutTurn + 6000);
-      // gomocupLoopOnce handles exactly one protocol command per call.
-      // Queue the whole batch as one multi-line string, then trigger the
-      // remaining protocol iterations with empty commands.
       var big = lines.join(String.fromCharCode(10));
       var triggers = 5;
       var fired = 0;
       (function fire() {
-        if (wasm.pending !== req) return;
+        if (wasm.pending !== req || req.done) return;
         try { mod.sendCommand(fired === 0 ? big : ''); } catch (e) {}
         fired++;
         if (fired < triggers) req.sendTimer = setTimeout(fire, 25);
       })();
     }).catch(function (e) {
       if (window.console) console.error('[wasm] request setup failed: ' + (e && e.message ? e.message : e));
-      req.resolve(null);
+      req.finish(null);
       setTimeout(wasmNext, 10);
     });
   }
@@ -250,11 +260,9 @@
     var m = t.match(/^(-?\d+)\s*,\s*(-?\d+)$/);
     if (!m) return false;
     var req = wasm.pending;
-    if (!req) return false;
+    if (!req || req.done) return false;
     wasm.pending = null;
-    clearTimeout(req.timer);
-    clearTimeout(req.sendTimer);
-    req.resolve({ r: parseInt(m[2], 10), c: parseInt(m[1], 10) });
+    req.finish({ r: parseInt(m[2], 10), c: parseInt(m[1], 10) });
     setTimeout(wasmNext, 40);
     return true;
   }
@@ -274,10 +282,18 @@
 
   function wasmBestMove(moves, player, timeoutTurn) {
     return new Promise(function (resolve) {
-      wasmQueue.push({
-        moves: moves, player: player, timeoutTurn: timeoutTurn,
-        resolve: resolve, reject: function () { resolve(null); }
-      });
+      var req = {
+        moves: moves, player: player, timeoutTurn: timeoutTurn, done: false,
+        finish: function (result) {
+          if (req.done) return;
+          req.done = true;
+          clearTimeout(req.timer);
+          clearTimeout(req.sendTimer);
+          clearTimeout(req.loadTimer);
+          resolve(result);
+        }
+      };
+      wasmQueue.push(req);
       wasmNext();
     });
   }

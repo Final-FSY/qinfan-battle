@@ -1,5 +1,5 @@
 'use strict';
-var CACHE = 'qinfan-pwa-v1';
+var CACHE = 'qinfan-pwa-v2';
 var CORE = [
   './', './index.html', './style.css', './app.js', './qf-eval.js', './qf-ai.js',
   './mqtt.min.js', './config.js', './manifest.webmanifest',
