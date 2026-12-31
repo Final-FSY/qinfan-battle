@@ -238,6 +238,7 @@
         lines.push('DONE');
       }
       req.timer = setTimeout(function () {
+        if (FAST) console.log('[wasm] request timeout now=' + Date.now());
         if (wasm.pending === req) {
           wasm.pending = null;
           req.finish(null);
@@ -265,6 +266,7 @@
     if (!t) return false;
     var m = t.match(/^(-?\d+)\s*,\s*(-?\d+)$/);
     if (!m) return false;
+    if (FAST) console.log('[wasm] coord line ' + t + ' pending=' + (!!wasm.pending) + ' now=' + Date.now());
     var req = wasm.pending;
     if (!req || req.done) return false;
     wasm.pending = null;
@@ -275,14 +277,9 @@
 
   function onWasmStdout(s) {
     if (!wasm.pending) return;
-    wasm.buf += String(s);
-    var lines = wasm.buf.split(/\r?\n/);
-    wasm.buf = lines.pop();
+    var lines = String(s).split(/[\r\n]+/);
     for (var i = 0; i < lines.length; i++) {
       if (handleWasmLine(lines[i])) return;
-    }
-    if (wasm.buf && handleWasmLine(wasm.buf)) {
-      wasm.buf = '';
     }
   }
 
